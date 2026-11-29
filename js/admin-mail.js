@@ -844,4 +844,4 @@ window.renderMailDetailInternal = renderMailDetailInternal;
 window.renderMailReplyInternal = renderMailReplyInternal;
 window.renderMailHistoryInternal = renderMailHistoryInternal;
 
-console.log("✅ admin-mail.js loaded (V12 — AdminId + Badge Jelas)");
+console.log("✅ admin-mail.js loaded");

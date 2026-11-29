@@ -1269,4 +1269,4 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 checkSession();
-console.log('✅ admin-core.js V4 loaded (Optimal)');
+console.log('✅ admin-core.js loaded');

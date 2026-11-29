@@ -1,10 +1,5 @@
 /**
- * admin-mail.js — Mailbox Manager V12
- * 
- * Perubahan dari V11:
- * - 🎯 Semua request kirim adminId (fix privasi)
- * - 🎯 Badge label lebih jelas (SUDAH DIBALAS, dll)
- * - 🎯 Icon di badge untuk visual yang lebih cepat dibaca
+ * admin-mail.js — Mailbox Manager
  */
 
 let currentMailFilter = "all";

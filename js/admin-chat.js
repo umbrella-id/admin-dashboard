@@ -1,5 +1,5 @@
 /**
- * admin-chat.js - Chat Widget (V5 — Mute Local Timer + Split Polling)
+ * admin-chat.js - Chat Widget
  */
 
 let activeInterval = null;

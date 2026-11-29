@@ -1,4 +1,4 @@
-/**
+/*
  * admin-router.js — Router & History State Manager
  */
 

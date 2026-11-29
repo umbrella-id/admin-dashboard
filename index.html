@@ -23,16 +23,22 @@
     <link rel="dns-prefetch" href="https://script.googleusercontent.com">
 
     <script>
-    (function() {
-    fetch('https://script.google.com/macros/s/AKfycbx1VqwGfC0Bz_tXNacdEe6s3Lu7USX9uRy7JbrOet4qu_bjA6PR9r780Ne7LP73UwUs/exec', {
+    window.__preloadAuthConfigPromise = (async () => {
+    try {
+        const res = await fetch('https://script.google.com/macros/s/AKfycbw-NB52zO5Mq-LBdriiQcmdE1nxNSzFJrNrx_hZLyVt7aKJAbtZhulINutnASqa--rj/exec', {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action: 'getAuthConfigProxy' })
-    }).then(r => r.json()).then(data => {
+        });
+        const data = await res.json();
         if (data.status === 'success' && data.activeUrl) {
-        window.__preloadAuthConfig = data;
+        return data;
         }
-    }).catch(() => {});
+        return null;
+    } catch(e) {
+        console.warn('Preload getAuthConfigProxy error:', e.message);
+        return null;
+    }
     })();
     </script>
 </head>

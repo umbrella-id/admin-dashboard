@@ -644,4 +644,4 @@ window.isMyMessage = isMyMessage;
 window.fetchMuteList = fetchMuteList;
 window.syncOnlineUsers = syncOnlineUsers;
 
-console.log("✅ admin-chat.js loaded (V5 — Mute Local Timer + Split Polling)");
+console.log("✅ admin-chat.js loaded");

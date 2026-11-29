@@ -1,17 +1,5 @@
 /**
  * admin-router.js — Router & History State Manager
- * 
- * Update: Bersih dari case tab Admin lama + tambah case untuk view member baru
- * 
- * Prinsip:
- * - Satu view = satu state history (seimbang)
- * - Back button Android → kembali ke view sebelumnya
- * - Base view = 'dashboard' → back = konfirmasi keluar
- * - Tombol X (PC) → panggil closeCurrentView() → sama seperti back
- * 
- * Cara pakai:
- *   pushView('mail-detail', { mail }) → render + push history
- *   closeCurrentView() → tutup view manual (X / back button)
  */
 
 // ==========================================
@@ -317,4 +305,4 @@ window.setupBaseState = setupBaseState;
 window.forceCloseAllModals = forceCloseAllModals;
 window.hideModalOnly = hideModalOnly;
 
-console.log('✅ admin-router.js loaded (V2 — Bersih dari case Admin lama)');
+console.log('✅ admin-router.js loaded');

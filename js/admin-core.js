@@ -4,6 +4,10 @@
  * Flow:
  *   1. relogin()          — page load, 55 min timer, change passkey
  *   2. checkAdminStatus() — heartbeat (focus, standby, action)
+ * 
+ * Storage:
+ *   localStorage: umbrella_safekey, umbrella_session_token, umbrella_admin_uid, u_uid, u_ign
+ *   memory:       currentAdmin, _adminSecretCode, _secretIssuedAt
  */
 
 window.GAS_ADMIN_URL = "https://script.google.com/macros/s/AKfycbw-NB52zO5Mq-LBdriiQcmdE1nxNSzFJrNrx_hZLyVt7aKJAbtZhulINutnASqa--rj/exec";
@@ -63,8 +67,34 @@ function getAdminUID() {
 async function getAuthConfig() {
   const now = Date.now();
   
-  if (_authConfigCache && (now - _authConfigCacheTime) < AUTH_CONFIG_TTL) return _authConfigCache;
-  if (_authConfigInFlight) return _authConfigInFlight;
+  // Cache hit
+  if (_authConfigCache && (now - _authConfigCacheTime) < AUTH_CONFIG_TTL) {
+    return _authConfigCache;
+  }
+  
+  // ═══════════════════════════════════════════════════════════
+  // CEK PRELOAD PROMISE — kalau ada, await (bukan cek hasil)
+  // ═══════════════════════════════════════════════════════════
+  if (window.__preloadAuthConfigPromise) {
+    console.log('⏳ Waiting preload promise...');
+    const preload = await window.__preloadAuthConfigPromise;
+    window.__preloadAuthConfigPromise = null;  // consume sekali
+    
+    if (preload && preload.status === 'success' && preload.activeUrl) {
+      _authConfigCache = { activeUrl: preload.activeUrl, active: preload.active, total: preload.total };
+      _authConfigCacheTime = Date.now();
+      _authConfigNegativeUntil = 0;
+      console.log('✅ Auth config from <head> preload');
+      return _authConfigCache;
+    }
+    // Preload gagal → lanjut fetch sendiri
+  }
+  
+  // In-flight dedup (untuk call berikutnya)
+  if (_authConfigInFlight) {
+    console.log('⏭️ getAuthConfig: reuse in-flight');
+    return _authConfigInFlight;
+  }
   if (now < _authConfigNegativeUntil) throw new Error('Server sibuk, coba lagi');
   
   _authConfigInFlight = (async () => {
@@ -529,76 +559,54 @@ async function checkSession() {
   window.__checkSessionRan = true;
   cleanupStaleStorage();
   
+  // ═══════════════════════════════════════════════════════════
+  // JALUR 2: Boot loading tampil INSTAN (tidak tunggu validasi)
+  // ═══════════════════════════════════════════════════════════
+  const bootLoading = document.getElementById('boot-loading');
   const loginScreen = document.getElementById('login-screen');
   const dashboard = document.getElementById('dashboard');
-  const bootLoading = document.getElementById('boot-loading');
   
-  function showGate() {
+  // boot-loading sudah visible dari HTML default, jadi tidak perlu ubah
+  
+  // ═══════════════════════════════════════════════════════════
+  // Cek credential cepat (sync, tidak block)
+  // ═══════════════════════════════════════════════════════════
+  const safekey = getSafekey();
+  const token = getMemberToken();
+  const webUid = localStorage.getItem('u_uid');
+  
+  if (!safekey || !token || !webUid) {
+    console.log('🔒 No credentials → login screen');
+    if (bootLoading) bootLoading.classList.add('hidden');
+    loginScreen.style.display = 'flex';
+    dashboard.style.display = 'none';
+    return;
+  }
+  
+  // ═══════════════════════════════════════════════════════════
+  // JALUR 1: Validasi BACKGROUND (boot-loading tetap tampil)
+  // ═══════════════════════════════════════════════════════════
+  const result = await relogin();
+  
+  if (result.success) {
+    console.log('✅ Relogin sukses → dashboard');
+    if (bootLoading) bootLoading.classList.add('hidden');
+    loginScreen.style.display = 'none';
+    dashboard.style.display = 'flex';
+    setupDashboardAfterLogin();
+  } else {
+    console.log('❌ Relogin gagal:', result.reason);
+    if (result.reason === 'session_expired') {
+      localStorage.removeItem('umbrella_safekey');
+      localStorage.removeItem('umbrella_session_token');
+      localStorage.removeItem('u_uid');
+      localStorage.removeItem('u_ign');
+      localStorage.removeItem('umbrella_admin_uid');
+    }
     if (bootLoading) bootLoading.classList.add('hidden');
     loginScreen.style.display = 'flex';
     dashboard.style.display = 'none';
   }
-  
-  function showDashboard() {
-    if (bootLoading) bootLoading.classList.add('hidden');
-    loginScreen.style.display = 'none';
-    dashboard.style.display = 'flex';
-  }
-  
-  const safekey = getSafekey();
-  const token = getMemberToken();
-  
-  if (!safekey || !token) {
-    console.log('🔒 No credentials → login');
-    showGate();
-    return;
-  }
-  
-  console.log('🔄 Relogin...');
-  const result = await relogin();
-  
-  if (result.success) {
-    console.log('✅ Relogin sukses');
-    showDashboard();
-    setupDashboardAfterLogin();
-    return;
-  }
-  
-  console.log('❌ Relogin gagal:', result.reason);
-  
-  if (result.reason === 'session_expired' || result.reason === 'not_admin') {
-    localStorage.clear();
-    showGate();
-    return;
-  }
-  
-  if (result.reason === 'auth_unreachable' || result.reason === 'network_error') {
-    if (typeof showToast === 'function') showToast('⚠️ Server bermasalah, retry...', true);
-    await new Promise(r => setTimeout(r, 2000));
-    const retry = await relogin();
-    if (retry.success) {
-      showDashboard();
-      setupDashboardAfterLogin();
-      return;
-    }
-    showGate();
-    return;
-  }
-  
-  if (result.reason === 'invalid') {
-    await new Promise(r => setTimeout(r, 500));
-    const retry = await relogin();
-    if (retry.success) {
-      showDashboard();
-      setupDashboardAfterLogin();
-      return;
-    }
-    localStorage.removeItem('umbrella_safekey');
-    showGate();
-    return;
-  }
-  
-  showGate();
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -1269,4 +1277,4 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 checkSession();
-console.log('✅ admin-core.js loaded');
+console.log('✅ admin-core.js');

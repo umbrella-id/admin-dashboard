@@ -1901,4 +1901,4 @@ window.memberList_isAdmin = memberList_isAdmin;
 window.memberList_isBendahara = memberList_isBendahara;
 window.getAdminDisplayName = getAdminDisplayName;
 
-console.log("✅ admin-member.js loaded (V8 — Fix Bug #1 + Defensive Bug #2)");
+console.log("✅ admin-member.js loaded");

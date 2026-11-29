@@ -1,10 +1,5 @@
 /**
  * admin-kas.js - Modul Kas Lengkap
- * 
- * Perubahan dari V5:
- * - Support bendahara arsip (nonaktif dengan saldo)
- * - Panel saldo: tampil arsip + badge kuning
- * - Selector transfer: hanya bendahara aktif
  */
 
 let kasData = {
@@ -1136,4 +1131,4 @@ window.renderKasNotificationInternal = renderKasNotificationInternal;
 window.renderEditTransactionInternal = renderEditTransactionInternal;
 window.renderTarifModalInternal = renderTarifModalInternal;
 
-console.log("✅ admin-kas.js loaded (V6 — Arsip Support)");
+console.log("✅ admin-kas.js loaded");

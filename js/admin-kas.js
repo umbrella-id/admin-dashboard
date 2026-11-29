@@ -1,8 +1,8 @@
 /**
- * admin-kas.js - Modul Kas Lengkap (V6 — Arsip Support)
+ * admin-kas.js - Modul Kas Lengkap
  * 
  * Perubahan dari V5:
- * - 🎯 Support bendahara arsip (nonaktif dengan saldo)
+ * - Support bendahara arsip (nonaktif dengan saldo)
  * - Panel saldo: tampil arsip + badge kuning
  * - Selector transfer: hanya bendahara aktif
  */

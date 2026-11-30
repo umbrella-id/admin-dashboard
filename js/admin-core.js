@@ -159,19 +159,20 @@ async function reportAuthIssue(failedUrl) {
 // ══════════════════════════════════════════════════════════════════
 async function authFetch(action, payload, options) {
   options = options || {};
-  const timeoutMs = options.timeout || 12000;
+  const isWrite = options.isWrite === true;
+  const timeout = options.timeout || 12000;
   
   const config = await getAuthConfig();
   const url = config.activeUrl;
   
   const doRequest = async (targetUrl) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeout);
     try {
       return await fetch(targetUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(Object.assign({ action: action }, payload || {})),
+        body: JSON.stringify(Object.assign({ action }, payload)),
         signal: controller.signal
       }).finally(() => clearTimeout(timer));
     } catch(e) {
@@ -180,43 +181,61 @@ async function authFetch(action, payload, options) {
     }
   };
   
-  // Retry handler: coba rotate URL + retry 1x
-  const tryRotateAndRetry = async (reason) => {
-    console.warn('⚠️ authFetch error (' + reason + '), attempting URL rotation...');
-    _authConfigCache = null;
-    _authConfigCacheTime = 0;
-    await reportAuthIssue(url);
-    
-    try {
-      const cfg2 = await getAuthConfig();
-      if (cfg2.activeUrl !== url) {
-        console.log('🔄 Retry dengan URL baru:', cfg2.activeUrl);
-        const res2 = await doRequest(cfg2.activeUrl);
-        if (res2.status < 500) return await res2.json();
-      }
-    } catch(e) {
-      console.warn('Retry setelah rotation juga gagal:', e.message);
-    }
-    throw new Error(reason);
-  };
-  
   try {
     const res = await doRequest(url);
-    
-    // HTTP 5xx → trigger rotation
     if (res.status >= 500) {
-      return await tryRotateAndRetry('Server error ' + res.status);
+      return await tryRotateAndRetry(url, action, payload, options);
     }
-    
     return await res.json();
   } catch(e) {
-    // Network timeout / abort → trigger rotation
-    if (e.name === 'AbortError' || String(e.message).includes('Failed to fetch') || 
-        String(e.message).includes('NetworkError') || String(e.message).includes('Load failed')) {
-      return await tryRotateAndRetry('Network error');
+    if (e.name === 'AbortError' || 
+        String(e.message).includes('Failed to fetch') || 
+        String(e.message).includes('ERR_INTERNET_DISCONNECTED') ||
+        String(e.message).includes('Network error')) {
+      return await tryRotateAndRetry(url, action, payload, options);
     }
     throw e;
   }
+}
+
+async function tryRotateAndRetry(failedUrl, originalAction, originalPayload, options) {
+  // ═══════════════════════════════════════════════════════════
+  // PRE-CHECK: kalau browser offline, jangan coba apa-apa
+  // ═══════════════════════════════════════════════════════════
+  if (!navigator.onLine) {
+    console.warn('🌐 Browser offline, skip rotation');
+    throw new Error('Network error');
+  }
+  
+  console.warn('⚠️ authFetch error, attempting URL rotation...');
+  _authConfigCache = null;
+  _authConfigCacheTime = 0;
+  
+  // Report issue (tapi kalau gagal juga tidak masalah)
+  try {
+    await reportAuthIssue(failedUrl);
+  } catch(e) {
+    console.warn('reportAuthIssue gagal (network):', e.message);
+  }
+  
+  // Kalau masih offline, langsung fail
+  if (!navigator.onLine) {
+    throw new Error('Network error');
+  }
+  
+  // Coba getAuthConfig baru (hanya kalau online)
+  try {
+    const cfg2 = await getAuthConfig();
+    if (cfg2.activeUrl !== failedUrl) {
+      console.log('🔄 Retry dengan URL baru:', cfg2.activeUrl);
+      // Retry request ke URL baru
+      return await doRequest(cfg2.activeUrl, originalAction, originalPayload, options);
+    }
+  } catch(e) {
+    console.warn('Retry setelah rotation gagal:', e.message);
+  }
+  
+  throw new Error('Network error');
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -488,7 +507,24 @@ async function checkAdminStatus(mode) {
       sisaMenit: result.sisaMenit
     };
   } catch(e) {
-    return { valid: false, isAdmin: false, reason: 'network_error' };
+    // ═══════════════════════════════════════════════════════════
+    // DISTINGUISH NETWORK ERROR VS SERVER ERROR
+    // ═══════════════════════════════════════════════════════════
+    const msg = String(e.message || '');
+    
+    if (msg.includes('Network error') || 
+        msg.includes('Failed to fetch') || 
+        msg.includes('ERR_INTERNET_DISCONNECTED') ||
+        msg.includes('Timeout') ||
+        msg.includes('Server sibuk') ||
+        msg.includes('Gagal resolve auth URL')) {
+      // Network / server tidak tersedia → bukan auth error
+      return { valid: false, isAdmin: false, reason: 'network_error' };
+    }
+    
+    // Error lain (parsing, dll)
+    console.error('checkAdminStatus error:', e);
+    return { valid: false, isAdmin: false, reason: 'unknown_error' };
   }
 }
 
@@ -620,11 +656,28 @@ function shouldEnableHeartbeat() {
 async function sendStandbyAndUpdateAll() {
   if (!currentAdmin) return;
   
-  // 1. Heartbeat: cek admin masih valid (gate isAdmin)
+  // ═══════════════════════════════════════════════════════════
+  // STEP 1: Heartbeat — cek admin masih valid
+  // ═══════════════════════════════════════════════════════════
   const status = await checkAdminStatus('standby');
   
+  // ═══════════════════════════════════════════════════════════
+  // DISTINGUISH REASON
+  // ═══════════════════════════════════════════════════════════
   if (!status.valid) {
-    lockDashboard('Sesi berakhir');
+    if (status.reason === 'network_error') {
+      // Network error → JANGAN logout, retry nanti
+      console.warn('🌐 Network error (offline?), skip heartbeat');
+      return;  // tidak block apa-apa
+    }
+    if (status.reason === 'session_invalid') {
+      // Benar-benar session invalid → logout
+      console.warn('🔒 Session invalid, lock dashboard');
+      lockDashboard('Sesi berakhir');
+      return;
+    }
+    // Reason lain (no_token, dll)
+    console.warn('⚠️ checkAdminStatus gagal:', status.reason);
     return;
   }
   
@@ -638,7 +691,9 @@ async function sendStandbyAndUpdateAll() {
     window.__sessionSisaMenit = status.sisaMenit;
   }
   
-  // 2. Notifikasi chat/mail
+  // ═══════════════════════════════════════════════════════════
+  // STEP 2: Notifikasi chat/mail
+  // ═══════════════════════════════════════════════════════════
   if (!notificationEnabled) return;
   
   let syncData = null;
@@ -648,7 +703,8 @@ async function sendStandbyAndUpdateAll() {
     syncData = await authFetch('getChats', { token: token });
     if (syncData.status === 'rejected' || syncData.status === 'rate_limited') return;
   } catch(e) {
-    console.error('❌ Sync fetch error:', e);
+    // Network error saat getChats → skip notifikasi, jangan logout
+    console.error('❌ Sync fetch error (non-fatal):', e.message);
     return;
   }
   

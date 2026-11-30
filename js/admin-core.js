@@ -57,6 +57,10 @@ function getSafekey() {
   return localStorage.getItem('umbrella_safekey') || '';
 }
 
+function getAdminUID() {
+  return localStorage.getItem('umbrella_admin_uid') || '';
+}
+
 // ══════════════════════════════════════════════════════════════════
 // AUTH URL RESOLUTION
 // ══════════════════════════════════════════════════════════════════

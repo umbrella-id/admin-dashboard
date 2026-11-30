@@ -57,10 +57,6 @@ function getSafekey() {
   return localStorage.getItem('umbrella_safekey') || '';
 }
 
-function getAdminUID() {
-  return localStorage.getItem('umbrella_admin_uid') || '';
-}
-
 // ══════════════════════════════════════════════════════════════════
 // AUTH URL RESOLUTION
 // ══════════════════════════════════════════════════════════════════
@@ -507,8 +503,6 @@ async function checkAdminStatus(mode) {
     if (!result.isAdmin) {
       return { valid: true, isAdmin: false, reason: 'demoted' };
     }
-    
-    if (result.adminUID) localStorage.setItem('umbrella_admin_uid', result.adminUID);
     
     return {
       valid: true,

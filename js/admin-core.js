@@ -330,6 +330,12 @@ async function relogin() {
   if (!token || !safekey || !webUid) {
     return { success: false, reason: 'no_credentials' };
   }
+
+  // FIX: Cek offline dulu
+  if (!navigator.onLine) {
+    console.warn('🌐 Relogin: browser offline, skip');
+    return { success: false, reason: 'network_error' };
+  }
   
   // ═══════════════════════════════════════════════════════════════
   // PARALEL: 2 request ke 2 GAS berbeda
@@ -481,6 +487,11 @@ async function relogin() {
 async function checkAdminStatus(mode) {
   const token = getMemberToken();
   if (!token) return { valid: false, isAdmin: false, reason: 'no_token' };
+
+  // FIX: Cek navigator.onLine dulu
+  if (!navigator.onLine) {
+    return { valid: false, isAdmin: false, reason: 'network_error' };
+  }
   
   try {
     const result = await authFetch('sendPresence', {
@@ -802,7 +813,19 @@ function startSecretRefreshInterval() {
     if (!currentAdmin) return;
     console.log('⏰ Auto-relogin (55 menit)');
     const result = await relogin();
-    if (!result.success) lockDashboard('Sesi berakhir');
+    
+    if (!result.success) {
+      // ═══════════════════════════════════════════════════════════
+      // FIX: Bedakan reason
+      // ═══════════════════════════════════════════════════════════
+      if (result.reason === 'auth_unreachable' || result.reason === 'network_error') {
+        console.warn('🌐 Auto-relogin: network error, retry next interval');
+        return;  // jangan lock, coba lagi 55 menit lagi
+      }
+      if (result.reason === 'session_expired' || result.reason === 'not_admin' || result.reason === 'invalid') {
+        lockDashboard('Sesi berakhir');
+      }
+    }
   }, SECRET_REFRESH_INTERVAL);
 }
 
@@ -812,7 +835,20 @@ function startSecretRefreshInterval() {
 window.addEventListener('blur', function() {
   isWindowFocused = false;
   if (!currentAdmin) return;
-  if (shouldEnableHeartbeat()) checkAdminStatus('standby');
+  if (shouldEnableHeartbeat()) {
+    // Fire-and-forget, jangan lock apapun (background = koneksi mungkin suspend)
+    checkAdminStatus('standby').then(status => {
+      if (status.reason === 'network_error') {
+        console.warn('🌐 Blur check: network error, skip');
+        return;
+      }
+      if (status.valid && !status.isAdmin) {
+        lockDashboard('Akses admin dicabut');
+      } else if (!status.valid && status.reason === 'session_invalid') {
+        lockDashboard('Sesi berakhir');
+      }
+    }).catch(() => {});
+  }
 });
 
 window.addEventListener('focus', async function() {
@@ -825,7 +861,14 @@ window.addEventListener('focus', async function() {
   
   const status = await checkAdminStatus('active');
   
+  // ═══════════════════════════════════════════════════════════
+  // FIX: Bedakan reason — network_error jangan lock
+  // ═══════════════════════════════════════════════════════════
   if (!status.valid) {
+    if (status.reason === 'network_error') {
+      console.warn('🌐 Focus check: network error, skip lock');
+      return;  // biarkan dashboard hidup, retry di heartbeat berikutnya
+    }
     lockDashboard('Sesi berakhir');
     return;
   }
@@ -840,6 +883,44 @@ window.addEventListener('focus', async function() {
   if (activeTab === 'kas' && typeof window.loadKasDashboard === 'function') window.loadKasDashboard();
   if (activeTab === 'mailbox' && typeof window.renderMailboxFromCache === 'function') window.renderMailboxFromCache();
   if (activeTab === 'member' && typeof window.loadMemberList === 'function') window.loadMemberList();
+});
+
+document.addEventListener('visibilitychange', function() {
+  if (document.hidden) {
+    // App di-background → jangan fire apa-apa, atau fire standby (fire-and-forget)
+    isWindowFocused = false;
+    if (currentAdmin && shouldEnableHeartbeat()) {
+      checkAdminStatus('standby').catch(() => {});
+    }
+  } else {
+    // App kembali foreground
+    isWindowFocused = true;
+    
+    if (!currentAdmin) return;
+    
+    const now = Date.now();
+    if (now - lastFocusCheckAt < FOCUS_THROTTLE_MS) return;
+    lastFocusCheckAt = now;
+    
+    // Delay 2 detik — beri waktu koneksi Android wake up
+    setTimeout(async () => {
+      const status = await checkAdminStatus('active');
+      
+      if (!status.valid) {
+        if (status.reason === 'network_error') {
+          console.warn('🌐 Visibility resume: network error, skip lock');
+          return;
+        }
+        lockDashboard('Sesi berakhir');
+        return;
+      }
+      
+      if (!status.isAdmin) {
+        lockDashboard('Akses admin dicabut');
+        return;
+      }
+    }, 2000);
+  }
 });
 
 // ══════════════════════════════════════════════════════════════════

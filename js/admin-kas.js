@@ -444,6 +444,7 @@ function renderKasDashboard() {
         <div class="kas-forms-section">
             <div class="kas-form-tabs">
                 <button class="kas-form-tab ${kasCurrentForm === 'setoran' ? 'active' : ''}" data-form="setoran">📥 INPUT KAS</button>
+                <button class="kas-form-tab ${kasCurrentForm === 'donasi' ? 'active' : ''}" data-form="donasi">💰 DONASI</button>
                 <button class="kas-form-tab ${kasCurrentForm === 'transfer' ? 'active' : ''}" data-form="transfer">🔄 TRANSFER BENDAHARA</button>
     `;
     
@@ -473,6 +474,23 @@ function renderKasDashboard() {
                     <input type="text" id="kas-notes-setoran" placeholder="Keterangan...">
                 </div>
                 <button class="kas-submit-btn" onclick="submitSetoran()"><i class="fas fa-save"></i> INPUT</button>
+            </div>
+
+            <div id="kas-form-donasi" class="kas-form-panel ${kasCurrentForm === 'donasi' ? 'active' : ''}">
+                <div class="kas-form-group">
+                    <label>Nama Donatur <small style="color:var(--text-muted); font-weight:normal;">(opsional — kosongkan untuk anonim)</small></label>
+                    <input type="text" id="kas-donatur" list="donatur-list" placeholder="Ketik atau pilih dari daftar (boleh kosong)..." autocomplete="off">
+                    <datalist id="donatur-list">${kasData.members.map(m => `<option value="${escapeHtml(m)}">`).join('')}</datalist>
+                </div>
+                <div class="kas-form-group">
+                    <label>Jumlah Donasi (Spina) <span style="color:#ff4444;">*</span></label>
+                    <input type="number" id="kas-donasi-spina" placeholder="Contoh: 50000" step="1">
+                </div>
+                <div class="kas-form-group">
+                    <label>Keperluan / Notes (Opsional)</label>
+                    <input type="text" id="kas-notes-donasi" placeholder="Contoh: Untuk operasional guild">
+                </div>
+                <button class="kas-submit-btn" onclick="submitDonasi()"><i class="fas fa-hand-holding-heart"></i> CATAT DONASI</button>
             </div>
             
             <div id="kas-form-transfer" class="kas-form-panel ${kasCurrentForm === 'transfer' ? 'active' : ''}">
@@ -738,6 +756,59 @@ async function submitSetoran() {
 }
 
 // ==========================================
+// SUBMIT DONASI
+// ==========================================
+async function submitDonasi() {
+    const donatur = document.getElementById('kas-donatur')?.value.trim() || '';
+    const spina = parseInt(document.getElementById('kas-donasi-spina')?.value);
+    const notes = document.getElementById('kas-notes-donasi')?.value.trim() || '';
+
+    if (isNaN(spina) || spina <= 0) {
+        return window.showToast("Jumlah donasi harus diisi dengan bilangan bulat positif", true);
+    }
+
+    const btn = document.querySelector('#kas-form-donasi .kas-submit-btn');
+    const originalHtml = btn.innerHTML;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Memproses...';
+    btn.disabled = true;
+
+    try {
+        const response = await adminFetch(window.GAS_ADMIN_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+                action: 'addDonasi',
+                adminId: currentAdmin.id,
+                adm: currentAdmin.nama,
+                spina: spina,
+                donatur: donatur,
+                notes: notes
+            })
+        });
+        const data = await response.json();
+
+        if (data.status === 'success') {
+            await applyKasMutationSuccess(data.data, data.message || "✅ Donasi berhasil dicatat");
+            // Reset form (donasi biasanya input baru tiap kali)
+            const donEl = document.getElementById('kas-donatur');
+            const spinaEl = document.getElementById('kas-donasi-spina');
+            const notesEl = document.getElementById('kas-notes-donasi');
+            if (donEl) donEl.value = '';
+            if (spinaEl) spinaEl.value = '';
+            if (notesEl) notesEl.value = '';
+        } else {
+            window.showToast(data.message || "Gagal menyimpan donasi", true);
+        }
+    } catch(e) {
+        console.error("❌ submitDonasi error:", e);
+        window.showToast("Gagal koneksi", true);
+    } finally {
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
+    }
+}
+
+// ==========================================
 // SUBMIT TRANSFER
 // ==========================================
 async function submitTransferRequest() {
@@ -951,6 +1022,7 @@ function editTransaction(rowId, oldNotes, oldAmount) {
 function renderEditTransactionInternal(log) {
     const { rowId, oldNotes, oldAmount } = log;
     const isPengeluaran = oldAmount < 0 || (oldNotes && oldNotes.includes('[PENGELUARAN]'));
+    const isDonasi = oldNotes && oldNotes.includes('[DONASI]');
     
     const modal = document.getElementById('modal-overlay');
     modal.innerHTML = `
@@ -969,6 +1041,13 @@ function renderEditTransactionInternal(log) {
                 <label>Notes (Detail Pengeluaran)</label>
                 <textarea id="edit-notes" rows="3" placeholder="Detail pengeluaran...">${escapeHtml(oldNotes.replace('[PENGELUARAN]', '').trim())}</textarea>
                 <small>Catatan: Pengeluaran akan tetap bertanda negatif.</small>
+            </div>
+            ` : ''}
+            ${isDonasi ? `
+            <div class="kas-form-group">
+                <label>Notes (Donatur & Keperluan)</label>
+                <textarea id="edit-notes" rows="3" placeholder="Contoh: [DONASI] dari Budi | untuk operasional">${escapeHtml(oldNotes)}</textarea>
+                <small>Format: <code>[DONASI] dari Nama | keperluan</code>.</small>
             </div>
             ` : ''}
             
@@ -1115,6 +1194,7 @@ async function submitUpdateTarif() {
 window.refreshKas = window.refreshKas;
 window.loadKasDashboard = loadKasDashboard;
 window.submitSetoran = submitSetoran;
+window.submitDonasi = submitDonasi;
 window.submitTransferRequest = submitTransferRequest;
 window.submitPengeluaran = submitPengeluaran;
 window.approveTransferRequest = approveTransferRequest;

@@ -52,7 +52,7 @@ function formatDate(timestamp) {
 // Update data + refresh breakdown + re-render DOM
 // Dipakai oleh SEMUA mutation function (setoran, pengeluaran, transfer, edit, tarif)
 // ==========================================
-async function applyKasMutationSuccess(responseData, successMessage) {
+async function applyKasMutationSuccess(responseData, successMessage, options) {
     // Fallback: kalau GAS4 tidak return data, refresh penuh via loadKasDashboard
     if (!responseData) {
         await loadKasDashboard(true);
@@ -60,22 +60,29 @@ async function applyKasMutationSuccess(responseData, successMessage) {
         return;
     }
     
+    // Default: refresh breakdown (aman untuk semua mutation)
+    const refreshBreakdown = !options || options.refreshBreakdown !== false;
+    
     // 1. Update in-memory data dari response mutation
     updateKasDataFromResponse(responseData);
     
-    // 2. Refresh breakdown (dari GAS5, karena mutation response tidak include)
-    let freshBreakdown = null;
-    try {
-        const bd = await fetchKasBreakdownData();
-        if (bd && !bd.error) {
-            freshBreakdown = bd;
-            kasData.breakdown = bd;
-        } else {
+    // 2. Refresh breakdown — HANYA kalau mutation mengubah dibayarDimuka
+    let freshBreakdown = kasData.breakdown;  // default: pakai yang lama
+    if (refreshBreakdown) {
+        try {
+            const bd = await fetchKasBreakdownData();
+            if (bd && !bd.error) {
+                freshBreakdown = bd;
+                kasData.breakdown = bd;
+            } else {
+                kasData.breakdown = null;
+                freshBreakdown = null;
+            }
+        } catch(e) {
+            console.warn('Refresh breakdown after mutation failed:', e);
             kasData.breakdown = null;
+            freshBreakdown = null;
         }
-    } catch(e) {
-        console.warn('Refresh breakdown after mutation failed:', e);
-        kasData.breakdown = null;
     }
     
     // 3. Update cache dengan format konsisten {kas, breakdown}
@@ -788,7 +795,7 @@ async function submitDonasi() {
         const data = await response.json();
 
         if (data.status === 'success') {
-            await applyKasMutationSuccess(data.data, data.message || "✅ Donasi berhasil dicatat");
+            await applyKasMutationSuccess(data.data, data.message || "✅ Donasi berhasil dicatat", { refreshBreakdown: false });
             // Reset form (donasi biasanya input baru tiap kali)
             const donEl = document.getElementById('kas-donatur');
             const spinaEl = document.getElementById('kas-donasi-spina');
@@ -903,7 +910,7 @@ async function submitPengeluaran() {
         const data = await response.json();
         
         if (data.status === 'success') {
-            await applyKasMutationSuccess(data.data, "✅ Pengeluaran dicatat");
+            await applyKasMutationSuccess(data.data, "✅ Pengeluaran dicatat", { refreshBreakdown: false });
         } else {
             window.showToast(data.message || "Gagal", true);
         }
@@ -936,7 +943,7 @@ async function approveTransferRequest(requestId) {
             const data = await response.json();
             
             if (data.status === 'success') {
-                await applyKasMutationSuccess(data.data, data.message || "Transfer disetujui");
+                await applyKasMutationSuccess(data.data, data.message || "Transfer disetujui", { refreshBreakdown: false });
             } else {
                 window.showToast(data.message || "Gagal menyetujui", true);
             }
@@ -967,7 +974,7 @@ async function rejectTransferRequest(requestId) {
             const data = await response.json();
             
             if (data.status === 'success') {
-                await applyKasMutationSuccess(data.data, data.message || "Transfer ditolak");
+                await applyKasMutationSuccess(data.data, data.message || "Transfer ditolak", { refreshBreakdown: false });
             } else {
                 window.showToast(data.message || "Gagal menolak", true);
             }
@@ -997,7 +1004,7 @@ async function cancelTransferRequest(requestId) {
             const data = await response.json();
             
             if (data.status === 'success') {
-                await applyKasMutationSuccess(data.data, data.message || "Request dibatalkan");
+                await applyKasMutationSuccess(data.data, data.message || "Request dibatalkan", { refreshBreakdown: false });
             } else {
                 window.showToast(data.message || "Gagal membatalkan", true);
             }
